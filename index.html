@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ultimate Todo App</title>
+<style>
+body{font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;margin:0;padding:0;background:#f2f2f2;color:#333;transition:0.3s;}
+body.dark{background:#121212;color:#f0f0f0;}
+.container{padding:20px;max-width:900px;margin:auto;}
+h2{text-align:center;color:#1e90ff;margin-bottom:15px;}
+section.project{background:white;padding:15px;margin-bottom:20px;border-radius:10px;box-shadow:0 5px 15px rgba(0,0,0,0.2);}
+body.dark section.project{background:#1e1e1e;box-shadow:0 5px 15px rgba(0,0,0,0.5);}
+ul{list-style:none;padding:0;min-height:50px;}
+li{display:flex;align-items:center;justify-content:space-between;padding:5px 10px;margin:5px 0;border-radius:6px;cursor:grab;position:relative;flex-direction:column;}
+li span.task-text{flex-grow:1;}
+li.checked span.tick-mark::before{content:"✅ ";color:green;}
+li button.delete-btn{background:#ff4d4d;color:white;border:none;padding:2px 5px;border-radius:4px;cursor:pointer;font-size:12px;margin-left:5px;}
+li button.delete-btn:hover{background:#ff1a1a;}
+.controls{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;}
+.controls input, .controls select, .controls button,input[type=color],input[type=datetime-local]{margin:2px 0;padding:6px;border-radius:5px;border:2px solid #1e90ff;}
+.controls button{background:#1e90ff;color:white;border:none;cursor:pointer;transition:0.2s;}
+.controls button:hover{background:#0d6efd;}
+.progress-container{background:#ddd;border-radius:20px;overflow:hidden;height:10px;margin-top:5px;}
+.progress-bar{height:100%;width:0%;background-color:#1e90ff;transition:0.3s;}
+body.dark .progress-bar{background-color:#0d6efd;}
+.subtasks{margin-left:15px;width:100%;}
+.subtask-input{width:80%;padding:3px;margin-top:2px;border-radius:4px;border:1px solid #1e90ff;}
+.task-img{max-width:40px;max-height:40px;border-radius:5px;margin-left:5px;}
+.timestamp{font-size:10px;color:#555;}
+body.dark .timestamp{color:#ccc;}
+</style>
+</head>
+<body>
+
+<div class="container">
+<h2>Ultimate Todo App ✅</h2>
+
+<div class="controls">
+<input type="text" id="taskInput" placeholder="Enter task">
+<select id="categorySelect">
+<option value="Work">Work</option>
+<option value="Personal">Personal</option>
+<option value="Urgent">Urgent</option>
+</select>
+<input type="color" id="colorInput">
+<input type="file" id="imageInput" accept="image/*">
+<input type="datetime-local" id="reminderInput">
+<button id="addBtn">Add Task</button>
+<button id="themeBtn">Toggle Dark/Light Mode</button>
+</div>
+
+<section class="project" data-category="Work">
+<h3>Work</h3>
+<div class="progress-container"><div class="progress-bar" id="progress-Work"></div></div>
+<ul id="Work" class="dropzone"></ul>
+</section>
+
+<section class="project" data-category="Personal">
+<h3>Personal</h3>
+<div class="progress-container"><div class="progress-bar" id="progress-Personal"></div></div>
+<ul id="Personal" class="dropzone"></ul>
+</section>
+
+<section class="project" data-category="Urgent">
+<h3>Urgent</h3>
+<div class="progress-container"><div class="progress-bar" id="progress-Urgent"></div></div>
+<ul id="Urgent" class="dropzone"></ul>
+</section>
+
+<audio id="addSound" src="https://freesound.org/data/previews/522/522171_3248244-lq.mp3"></audio>
+<audio id="tickSound" src="https://freesound.org/data/previews/401/401751_5121236-lq.mp3"></audio>
+
+<script>
+const input=document.getElementById("taskInput");
+const addBtn=document.getElementById("addBtn");
+const taskLists={};
+["Work","Personal","Urgent"].forEach(id=>taskLists[id]=document.getElementById(id));
+const categorySelect=document.getElementById("categorySelect");
+const colorInput=document.getElementById("colorInput");
+const imageInput=document.getElementById("imageInput");
+const reminderInput=document.getElementById("reminderInput");
+const themeBtn=document.getElementById("themeBtn");
+const addSound=document.getElementById("addSound");
+const tickSound=document.getElementById("tickSound");
+
+window.onload=function(){
+  const tasks=JSON.parse(localStorage.getItem("tasks"))||[];
+  tasks.forEach(t=>addTaskToDOM(t));
+  const theme=localStorage.getItem("theme")||"light";
+  if(theme==="dark") document.body.classList.add("dark");
+  setInterval(checkReminders,1000);
+  updateAllProgress();
+};
+
+addBtn.addEventListener("click",addTask);
+input.addEventListener("keypress",e=>{if(e.key==="Enter") addTask();});
+
+function addTask(){
+  const text=input.value.trim(); if(!text) return;
+  const category=categorySelect.value;
+  const color=colorInput.value||"#f0f0f0";
+  const reminder=reminderInput.value||null;
+  let image=null;
+  if(imageInput.files[0]){
+    const reader=new FileReader();
+    reader.onload=function(e){ image=e.target.result; finishAdd(); };
+    reader.readAsDataURL(imageInput.files[0]);
+  } else finishAdd();
+
+  function finishAdd(){
+    const task={text,done:false,category,color,image,reminder,timestamp:new Date().toLocaleString(),subtasks:[]};
+    addTaskToDOM(task);
+    saveTasks(); addSound.play(); input.value=""; reminderInput.value=""; imageInput.value=null;
+  }
+}
+
+function addTaskToDOM(task){
+  const li=document.createElement("li");
+  li.style.backgroundColor=task.color;
+  if(task.done) li.classList.add("checked");
+
+  const span=document.createElement("span");
+  span.className="task-text tick-mark";
+  span.textContent=task.text;
+  li.appendChild(span);
+
+  if(task.image){
+    const img=document.createElement("img");
+    img.src=task.image; img.className="task-img";
+    li.appendChild(img);
+  }
+
+  if(task.reminder){
+    const spanRem=document.createElement("span");
+    spanRem.className="timestamp";
+    spanRem.style.color="blue";
+    spanRem.style.marginLeft="5px";
+    spanRem.textContent="⏰ "+new Date(task.reminder).toLocaleString();
+    li.appendChild(spanRem);
+  }
+
+  li.addEventListener("click",()=>{li.classList.toggle("checked"); tickSound.play(); updateAllProgress(); saveTasks();});
+
+  const deleteBtn=document.createElement("button");
+  deleteBtn.textContent="X";
+  deleteBtn.className="delete-btn";
+  deleteBtn.addEventListener("click",e=>{e.stopPropagation(); li.remove(); updateAllProgress(); saveTasks();});
+  li.appendChild(deleteBtn);
+
+  const subUl=document.createElement("ul");
+  subUl.className="subtasks";
+  li.appendChild(subUl);
+
+  const subInput=document.createElement("input");
+  subInput.placeholder="Add subtask"; subInput.className="subtask-input";
+  subInput.addEventListener("keypress",e=>{
+    if(e.key==="Enter"){
+      const subLi=document.createElement("li");
+      subLi.textContent=subInput.value;
+      subLi.addEventListener("click",()=>{subLi.classList.toggle("checked"); saveTasks();});
+      subUl.appendChild(subLi);
+      subInput.value="";
+      saveTasks();
+    }
+  });
+  li.appendChild(subInput);
+
+  li.draggable=true;
+  li.addEventListener("dragstart",dragStart);
+  li.addEventListener("dragend",dragEnd);
+
+  taskLists[task.category].appendChild(li);
+}
+
+// Save Tasks
+function saveTasks(){
+  const tasks=[];
+  ["Work","Personal","Urgent"].forEach(cat=>{
+    document.querySelectorAll("#"+cat+" li").forEach(li=>{
+      const subtasks=[];
+      li.querySelectorAll(".subtasks li").forEach(sli=>subtasks.push({text:sli.textContent,done:sli.classList.contains("checked")}));
+      tasks.push({
+        text:li.querySelector(".task-text").textContent,
+        done:li.classList.contains("checked"),
+        category:cat,
+        color:li.style.backgroundColor,
+        image:li.querySelector("img")?li.querySelector("img").src:null,
+        timestamp:li.querySelector(".timestamp")?li.querySelector(".timestamp").textContent:null,
+        reminder:li.querySelector(".timestamp")?li.querySelector(".timestamp").textContent:null,
+        subtasks
+      });
+    });
+  });
+  localStorage.setItem("tasks",JSON.stringify(tasks));
+}
+
+// Update Progress
+function updateAllProgress(){
+  ["Work","Personal","Urgent"].forEach(cat=>{
+    const all=document.querySelectorAll("#"+cat+" > li").length;
+    const done=document.querySelectorAll("#"+cat+" > li.checked").length;
+    const percent=all===0?0:Math.round(done/all*100);
+    document.getElementById("progress-"+cat).style.width=percent+"%";
+  });
+}
+
+// Dark Mode
+themeBtn.addEventListener("click",()=>{document.body.classList.toggle("dark"); localStorage.setItem("theme",document.body.classList.contains("dark")?"dark":"light");});
+
+// Drag & Drop
+let dragSrc=null;
+function dragStart(e){dragSrc=this;e.dataTransfer.effectAllowed="move";}
+function dragEnd(){dragSrc=null;}
+document.querySelectorAll(".dropzone").forEach(zone=>{
+  zone.addEventListener("dragover",e=>e.preventDefault());
+  zone.addEventListener("drop",function(e){
+    e.preventDefault();
+    if(dragSrc && dragSrc.parentNode!==this){
+      this.appendChild(dragSrc);
+      saveTasks();
+      updateAllProgress();
+    }
+  });
+});
+
+// Notification / Reminder
+function checkReminders(){
+  if(!("Notification" in window)) return;
+  const tasks=JSON.parse(localStorage.getItem("tasks"))||[];
+  const now=new Date();
+  tasks.forEach(t=>{
+    if(t.reminder && !t.notified && new Date(t.reminder)<=now){
+      Notification.requestPermission().then(permission=>{
+        if(permission==="granted"){
+          new Notification("Todo Reminder: "+t.category,{body:t.text});
+          t.notified=true;
+          localStorage.setItem("tasks",JSON.stringify(tasks));
+        }
+      });
+    }
+  });
+}
+</script>
+</body>
+</html>
